@@ -24,19 +24,21 @@ jobs:
 
           mkdir -p source
 
-          PROJECT_DIR=$(find . -name settings.gradle -not -path './.git/*' -type f | head -n 1 | xargs -r dirname)
+          ZIP_FILE=$(find . -maxdepth 4 -type f -iname "*.zip" ! -path "./.git/*" -print -quit)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Android project ZIP not found!"
+            exit 1
+          fi
+
+          echo "Found ZIP: $ZIP_FILE"
+
+          unzip -q "$ZIP_FILE" -d source
+
+          PROJECT_DIR=$(find source -name settings.gradle -type f | head -n 1 | xargs dirname)
 
           if [ -z "$PROJECT_DIR" ]; then
-            ZIP_FILE=$(find . -maxdepth 3 -type f -iname '*.zip' -print -quit)
-
-            if [ -z "$ZIP_FILE" ]; then
-              echo "ERROR: Android project ZIP file not found!"
-              exit 1
-            fi
-
-            unzip -q "$ZIP_FILE" -d source
-
-            PROJECT_DIR=$(find source -name settings.gradle -type f | head -n 1 | xargs -r dirname)
+            PROJECT_DIR=$(find source -name settings.gradle.kts -type f | head -n 1 | xargs dirname)
           fi
 
           if [ -z "$PROJECT_DIR" ]; then
@@ -45,6 +47,7 @@ jobs:
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
           echo "Project found: $PROJECT_DIR"
 
       - name: Set up JDK 17
@@ -54,12 +57,19 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -e
+
+          yes | sdkmanager --licenses
+
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -70,8 +80,15 @@ jobs:
         shell: bash
         run: |
           set -e
+
           cd "$PROJECT_DIR"
-          gradle assembleDebug
+
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
