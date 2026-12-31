@@ -3,7 +3,8 @@ name: Build ELEGANT BOY APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -16,12 +17,35 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Extract project ZIP
+      - name: Find and extract Android project
+        shell: bash
         run: |
+          set -e
+
           mkdir -p source
-          unzip -q ELEGANT_BOY_SOURCE.zip -d source
-          PROJECT_DIR=$(find source -name settings.gradle -type f | head -n 1 | xargs dirname)
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+          PROJECT_DIR=$(find . -name settings.gradle -not -path './.git/*' -type f | head -n 1 | xargs -r dirname)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            ZIP_FILE=$(find . -maxdepth 3 -type f -iname '*.zip' -print -quit)
+
+            if [ -z "$ZIP_FILE" ]; then
+              echo "ERROR: Android project ZIP file not found!"
+              exit 1
+            fi
+
+            unzip -q "$ZIP_FILE" -d source
+
+            PROJECT_DIR=$(find source -name settings.gradle -type f | head -n 1 | xargs -r dirname)
+          fi
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: settings.gradle not found!"
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project found: $PROJECT_DIR"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -30,7 +54,12 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -38,7 +67,9 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build APK
+        shell: bash
         run: |
+          set -e
           cd "$PROJECT_DIR"
           gradle assembleDebug
 
@@ -46,4 +77,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ELEGANT-BOY-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
